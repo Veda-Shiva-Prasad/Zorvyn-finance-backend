@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zorvyn Finance - Admin Panel</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>💰 Zorvyn Finance - Admin Panel</h1>
+        <div class="user-info-header">
+          <span id="userName"></span>
+          <span id="userRole" class="role-badge admin">ADMIN</span>
+          <button id="logoutBtn" class="logout-btn">Logout</button>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="tabs">
+        <button class="tab-btn active" onclick="showTab('dashboard')">
+          Dashboard
+        </button>
+        <button class="tab-btn" onclick="showTab('addTransaction')">
+          Add Transaction
+        </button>
+        <button class="tab-btn" onclick="showTab('users')">
+          User Management
+        </button>
+        <button class="tab-btn" onclick="showTab('transactions')">
+          All Transactions
+        </button>
+      </div>
+
+      <!-- Dashboard Tab -->
+      <div id="dashboardTab" class="tab-content active">
+        <div class="dashboard-grid">
+          <div class="card">
+            <h3>Total Income</h3>
+            <p id="totalIncome" class="amount income">₹0</p>
+          </div>
+          <div class="card">
+            <h3>Total Expenses</h3>
+            <p id="totalExpenses" class="amount expense">₹0</p>
+          </div>
+          <div class="card">
+            <h3>Net Balance</h3>
+            <p id="netBalance" class="amount">₹0</p>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>Category Wise Breakdown</h2>
+          <div id="categoryWise" class="category-grid"></div>
+        </div>
+      </div>
+
+      <!-- Add Transaction Tab -->
+      <div id="addTransactionTab" class="tab-content">
+        <div class="section">
+          <h2>➕ Add New Transaction</h2>
+          <div class="add-transaction">
+            <form id="adminTransactionForm">
+              <input
+                type="number"
+                id="adminAmount"
+                placeholder="Amount"
+                required
+              />
+              <select id="adminType" required>
+                <option value="income">Income</option>
+                <option value="expense">Expense</option>
+              </select>
+              <input
+                type="text"
+                id="adminCategory"
+                placeholder="Category"
+                required
+              />
+              <input type="date" id="adminDate" required />
+              <input
+                type="text"
+                id="adminNotes"
+                placeholder="Notes (optional)"
+              />
+              <button type="submit">Add Transaction</button>
+            </form>
+            <div id="adminFormError" class="error"></div>
+            <div id="adminFormSuccess" class="success"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- User Management Tab -->
+      <div id="usersTab" class="tab-content">
+        <div class="section">
+          <h2>👥 All Users</h2>
+          <div id="usersList" class="users-list"></div>
+        </div>
+      </div>
+
+      <!-- Transactions Tab -->
+      <div id="transactionsTab" class="tab-content">
+        <div class="section">
+          <h2>📋 All Transactions</h2>
+          <div id="allTransactions" class="transactions-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const API_URL = "http://localhost:5000";
+      let token = localStorage.getItem("token");
+      let currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+
+      if (!token || currentUser.role !== "admin") {
+        window.location.href = "index.html";
+      }
+
+      document.getElementById("userName").textContent =
+        currentUser.name || currentUser.email;
+
+      document.getElementById("logoutBtn").addEventListener("click", () => {
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        window.location.href = "index.html";
+      });
+
+      function showTab(tabName) {
+        document
+          .querySelectorAll(".tab-content")
+          .forEach((tab) => tab.classList.remove("active"));
+        document
+          .querySelectorAll(".tab-btn")
+          .forEach((btn) => btn.classList.remove("active"));
+
+        document.getElementById(`${tabName}Tab`).classList.add("active");
+        event.target.classList.add("active");
+
+        if (tabName === "users") loadUsers();
+        if (tabName === "transactions") loadAllTransactions();
+        if (tabName === "dashboard") loadDashboard();
+      }
+
+      async function loadDashboard() {
+        const summaryRes = await fetch(`${API_URL}/api/dashboard/summary`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const summary = await summaryRes.json();
+        document.getElementById("totalIncome").textContent =
+          `₹${summary.total_income}`;
+        document.getElementById("totalExpenses").textContent =
+          `₹${summary.total_expenses}`;
+        document.getElementById("netBalance").textContent =
+          `₹${summary.net_balance}`;
+
+        const categoryRes = await fetch(
+          `${API_URL}/api/dashboard/category-wise`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+        const categories = await categoryRes.json();
+
+        document.getElementById("categoryWise").innerHTML = `
+                <div class="category-group">
+                    <h4>Income</h4>
+                    ${categories.income.map((c) => `<p>${c.category}: ₹${c.total}</p>`).join("")}
+                </div>
+                <div class="category-group">
+                    <h4>Expenses</h4>
+                    ${categories.expenses.map((c) => `<p>${c.category}: ₹${c.total}</p>`).join("")}
+                </div>
+            `;
+      }
+
+      // Add Transaction for Admin
+      document
+        .getElementById("adminTransactionForm")
+        .addEventListener("submit", async (e) => {
+          e.preventDefault();
+
+          const amount = parseFloat(
+            document.getElementById("adminAmount").value,
+          );
+          const type = document.getElementById("adminType").value;
+          const category = document.getElementById("adminCategory").value;
+          const date = document.getElementById("adminDate").value;
+          const notes = document.getElementById("adminNotes").value;
+          const errorMsg = document.getElementById("adminFormError");
+          const successMsg = document.getElementById("adminFormSuccess");
+
+          errorMsg.textContent = "";
+          successMsg.textContent = "";
+
+          try {
+            const response = await fetch(`${API_URL}/api/transactions`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ amount, type, category, date, notes }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+              successMsg.textContent = "Transaction added successfully!";
+              document.getElementById("adminTransactionForm").reset();
+              loadDashboard();
+              loadAllTransactions();
+            } else {
+              errorMsg.textContent = data.errors
+                ? data.errors.join(", ")
+                : data.error;
+            }
+          } catch (error) {
+            errorMsg.textContent = "Error adding transaction";
+          }
+        });
+
+      async function loadUsers() {
+        const response = await fetch(`${API_URL}/api/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const users = await response.json();
+
+        document.getElementById("usersList").innerHTML = `
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        ${users
+                          .map(
+                            (u) => `
+                            <tr>
+                                <td>${u.id}</td>
+                                <td>${u.name}</td>
+                                <td>${u.email}</td>
+                                <td>
+                                    <select onchange="updateRole(${u.id}, this.value)">
+                                        <option value="viewer" ${u.role === "viewer" ? "selected" : ""}>Viewer</option>
+                                        <option value="analyst" ${u.role === "analyst" ? "selected" : ""}>Analyst</option>
+                                        <option value="admin" ${u.role === "admin" ? "selected" : ""}>Admin</option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <button onclick="updateStatus(${u.id}, '${u.status === "active" ? "inactive" : "active"}')" 
+                                            class="${u.status === "active" ? "status-active" : "status-inactive"}">
+                                        ${u.status}
+                                    </button>
+                                </td>
+                                <td>${u.email === currentUser.email ? "(You)" : ""}</td>
+                            </tr>
+                        `,
+                          )
+                          .join("")}
+                    </tbody>
+                </table>
+            `;
+      }
+
+      async function updateRole(userId, newRole) {
+        const response = await fetch(`${API_URL}/api/users/${userId}/role`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ role: newRole }),
+        });
+        if (response.ok) {
+          alert("Role updated successfully");
+          loadUsers();
+        } else {
+          alert("Failed to update role");
+        }
+      }
+
+      async function updateStatus(userId, newStatus) {
+        const response = await fetch(`${API_URL}/api/users/${userId}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: newStatus }),
+        });
+        if (response.ok) {
+          alert(`User ${newStatus}d successfully`);
+          loadUsers();
+        } else {
+          alert("Failed to update status");
+        }
+      }
+
+      async function loadAllTransactions() {
+        const response = await fetch(`${API_URL}/api/transactions?limit=50`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json();
+
+        document.getElementById("allTransactions").innerHTML = `
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Date</th><th>Type</th><th>Category</th><th>Amount</th><th>Notes</th><th>User ID</th></tr>
+                    </thead>
+                    <tbody>
+                        ${data.transactions
+                          .map(
+                            (t) => `
+                            <tr class="${t.type}">
+                                <td>${t.id}</td>
+                                <td>${t.date}</td>
+                                <td>${t.type}</td>
+                                <td>${t.category}</td>
+                                <td>₹${t.amount}</td>
+                                <td>${t.notes || "-"}</td>
+                                <td>${t.user_id}</td>
+                            </tr>
+                        `,
+                          )
+                          .join("")}
+                    </tbody>
+                </table>
+            `;
+      }
+
+      window.updateRole = updateRole;
+      window.updateStatus = updateStatus;
+      window.showTab = showTab;
+
+      loadDashboard();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zorvyn Finance - Dashboard</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>💰 Zorvyn Finance Dashboard</h1>
+        <div class="user-info-header">
+          <span id="userName"></span>
+          <span id="userRole" class="role-badge"></span>
+          <button id="logoutBtn" class="logout-btn">Logout</button>
+        </div>
+      </div>
+
+      <div class="dashboard-grid">
+        <!-- Summary Cards -->
+        <div class="card">
+          <h3>Total Income</h3>
+          <p id="totalIncome" class="amount income">₹0</p>
+        </div>
+        <div class="card">
+          <h3>Total Expenses</h3>
+          <p id="totalExpenses" class="amount expense">₹0</p>
+        </div>
+        <div class="card">
+          <h3>Net Balance</h3>
+          <p id="netBalance" class="amount">₹0</p>
+        </div>
+      </div>
+
+      <!-- Category Wise -->
+      <div class="section">
+        <h2>Category Wise Breakdown</h2>
+        <div id="categoryWise" class="category-grid"></div>
+      </div>
+
+      <!-- Transactions -->
+      <div class="section">
+        <h2>Recent Transactions</h2>
+
+        <!-- Add Transaction Form (Only for Analyst) -->
+        <div
+          id="addTransactionForm"
+          class="add-transaction"
+          style="display: none"
+        >
+          <h3>Add New Transaction</h3>
+          <form id="transactionForm">
+            <input type="number" id="amount" placeholder="Amount" required />
+            <select id="type" required>
+              <option value="income">Income</option>
+              <option value="expense">Expense</option>
+            </select>
+            <input type="text" id="category" placeholder="Category" required />
+            <input type="date" id="date" required />
+            <input type="text" id="notes" placeholder="Notes (optional)" />
+            <button type="submit">Add Transaction</button>
+          </form>
+          <div id="formError" class="error"></div>
+        </div>
+
+        <!-- Transactions List -->
+        <div id="transactionsList" class="transactions-list"></div>
+      </div>
+    </div>
+
+    <script>
+      const API_URL = "http://localhost:5000";
+      let token = localStorage.getItem("token");
+      let currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+
+      // Check authentication
+      if (!token) {
+        window.location.href = "index.html";
+      }
+
+      // Display user info
+      document.getElementById("userName").textContent =
+        currentUser.name || currentUser.email;
+      document.getElementById("userRole").textContent = currentUser.role;
+
+      // Show add transaction form only for Analyst
+      if (currentUser.role === "analyst" || currentUser.role === "admin") {
+        document.getElementById("addTransactionForm").style.display = "block";
+      }
+
+      // Logout
+      document.getElementById("logoutBtn").addEventListener("click", () => {
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        window.location.href = "index.html";
+      });
+
+      // Load dashboard data
+      async function loadDashboard() {
+        try {
+          // Load summary
+          const summaryRes = await fetch(`${API_URL}/api/dashboard/summary`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const summary = await summaryRes.json();
+          document.getElementById("totalIncome").textContent =
+            `₹${summary.total_income}`;
+          document.getElementById("totalExpenses").textContent =
+            `₹${summary.total_expenses}`;
+          document.getElementById("netBalance").textContent =
+            `₹${summary.net_balance}`;
+
+          // Load category wise
+          const categoryRes = await fetch(
+            `${API_URL}/api/dashboard/category-wise`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+            },
+          );
+          const categories = await categoryRes.json();
+
+          const categoryHtml = `
+                    <div class="category-group">
+                        <h4>Income</h4>
+                        ${categories.income.map((c) => `<p>${c.category}: ₹${c.total}</p>`).join("") || "<p>No income</p>"}
+                    </div>
+                    <div class="category-group">
+                        <h4>Expenses</h4>
+                        ${categories.expenses.map((c) => `<p>${c.category}: ₹${c.total}</p>`).join("") || "<p>No expenses</p>"}
+                    </div>
+                `;
+          document.getElementById("categoryWise").innerHTML = categoryHtml;
+
+          // Load transactions
+          await loadTransactions();
+        } catch (error) {
+          console.error("Error loading dashboard:", error);
+        }
+      }
+
+      async function loadTransactions() {
+        const transactionsRes = await fetch(
+          `${API_URL}/api/transactions?limit=20`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+        const data = await transactionsRes.json();
+
+        const transactionsHtml = `
+                <table>
+                    <thead>
+                        <tr><th>Date</th><th>Type</th><th>Category</th><th>Amount</th><th>Notes</th></tr>
+                    </thead>
+                    <tbody>
+                        ${data.transactions
+                          .map(
+                            (t) => `
+                            <tr class="${t.type}">
+                                <td>${t.date}</td>
+                                <td>${t.type}</td>
+                                <td>${t.category}</td>
+                                <td>₹${t.amount}</td>
+                                <td>${t.notes || "-"}</td>
+                            </tr>
+                        `,
+                          )
+                          .join("")}
+                    </tbody>
+                </table>
+            `;
+        document.getElementById("transactionsList").innerHTML =
+          transactionsHtml;
+      }
+
+      // Add transaction (Analyst only)
+      if (currentUser.role === "analyst" || currentUser.role === "admin") {
+        document
+          .getElementById("transactionForm")
+          .addEventListener("submit", async (e) => {
+            e.preventDefault();
+
+            const amount = parseFloat(document.getElementById("amount").value);
+            const type = document.getElementById("type").value;
+            const category = document.getElementById("category").value;
+            const date = document.getElementById("date").value;
+            const notes = document.getElementById("notes").value;
+
+            try {
+              const response = await fetch(`${API_URL}/api/transactions`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ amount, type, category, date, notes }),
+              });
+
+              const data = await response.json();
+
+              if (response.ok) {
+                // Clear form and reload
+                document.getElementById("transactionForm").reset();
+                document.getElementById("formError").textContent = "";
+                loadDashboard();
+              } else {
+                document.getElementById("formError").textContent = data.errors
+                  ? data.errors.join(", ")
+                  : data.error;
+              }
+            } catch (error) {
+              document.getElementById("formError").textContent =
+                "Error adding transaction";
+            }
+          });
+      }
+
+      // Initial load
+      loadDashboard();
+    </script>
+  </body>
+</html>
